@@ -1,0 +1,182 @@
+using System.Text;
+using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.Advertisement;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using Windows.Storage.Streams;
+
+namespace DreamScreenBle;
+
+public sealed class BleClient : IDisposable
+{
+    private readonly object gate = new();
+    private readonly Dictionary<string, string> pending = [];
+    private readonly List<string> order = [];
+    private bool pumping;
+
+    private BluetoothLEDevice? device;
+    private GattSession? session;
+    private GattCharacteristic? command;
+    private GattCharacteristic? response;
+    private GattWriteOption writeOption;
+
+    public event Action<Update>? Received;
+    public event Action? Disconnected;
+    public event Action<string>? Failed;
+
+    public bool IsConnected => command is not null;
+
+    public async Task ConnectAsync(TimeSpan scanTime)
+    {
+        Close();
+        var address = await ScanAsync(scanTime)
+            ?? throw new InvalidOperationException("Keine Box gefunden. Ist das Handy noch verbunden?");
+
+        device = await BluetoothLEDevice.FromBluetoothAddressAsync(address)
+            ?? throw new InvalidOperationException("Box gefunden, aber Verbindung abgelehnt.");
+        session = await GattSession.FromDeviceIdAsync(device.BluetoothDeviceId);
+        session.MaintainConnection = true;
+
+        var services = await device.GetGattServicesForUuidAsync(Protocol.Service, BluetoothCacheMode.Uncached);
+        var service = services.Status == GattCommunicationStatus.Success ? services.Services.FirstOrDefault() : null;
+        if (service is null)
+            throw new InvalidOperationException("DreamScreen-Dienst nicht erreichbar (" + services.Status + ").");
+
+        command = await GetCharacteristic(service, Protocol.CommandChar);
+        response = await GetCharacteristic(service, Protocol.ResponseChar);
+        writeOption = command.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Write)
+            ? GattWriteOption.WriteWithResponse
+            : GattWriteOption.WriteWithoutResponse;
+
+        response.ValueChanged += OnValueChanged;
+        var cccd = await response.WriteClientCharacteristicConfigurationDescriptorAsync(
+            GattClientCharacteristicConfigurationDescriptorValue.Notify);
+        if (cccd != GattCommunicationStatus.Success)
+            throw new InvalidOperationException("Rückmeldungen der Box nicht aktivierbar (" + cccd + ").");
+
+        device.ConnectionStatusChanged += OnConnectionStatusChanged;
+        foreach (var read in Protocol.ReadState)
+            Send(read);
+    }
+
+    public void Send(string cmd)
+    {
+        lock (gate)
+        {
+            var key = cmd[..3];
+            if (!pending.ContainsKey(key))
+                order.Add(key);
+            pending[key] = cmd;
+            if (pumping)
+                return;
+            pumping = true;
+        }
+        _ = PumpAsync();
+    }
+
+    public void Dispose() => Close();
+
+    private async Task PumpAsync()
+    {
+        while (true)
+        {
+            string cmd;
+            GattCharacteristic target;
+            lock (gate)
+            {
+                if (order.Count == 0 || command is null)
+                {
+                    order.Clear();
+                    pending.Clear();
+                    pumping = false;
+                    return;
+                }
+                target = command;
+                cmd = pending[order[0]];
+                pending.Remove(order[0]);
+                order.RemoveAt(0);
+            }
+            try
+            {
+                var status = await target.WriteValueAsync(
+                    ToBuffer(Encoding.ASCII.GetBytes(cmd)), writeOption);
+                if (status != GattCommunicationStatus.Success)
+                    Failed?.Invoke("Befehl nicht angekommen (" + status + ").");
+            }
+            catch (Exception ex)
+            {
+                Failed?.Invoke(ex.Message);
+            }
+        }
+    }
+
+    private static async Task<ulong?> ScanAsync(TimeSpan scanTime)
+    {
+        var found = new TaskCompletionSource<ulong?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var watcher = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Active };
+        watcher.Received += (_, e) =>
+        {
+            var ad = e.Advertisement;
+            if (ad.LocalName.Contains("DreamScreen", StringComparison.OrdinalIgnoreCase)
+                || ad.ServiceUuids.Contains(Protocol.Service))
+                found.TrySetResult(e.BluetoothAddress);
+        };
+        watcher.Stopped += (_, e) =>
+        {
+            if (e.Error != BluetoothError.Success)
+                found.TrySetException(new InvalidOperationException("Bluetooth nicht verfügbar (" + e.Error + ")."));
+        };
+        watcher.Start();
+        var winner = await Task.WhenAny(found.Task, Task.Delay(scanTime));
+        watcher.Stop();
+        return winner == found.Task ? await found.Task : null;
+    }
+
+    private static async Task<GattCharacteristic> GetCharacteristic(GattDeviceService service, Guid uuid)
+    {
+        var result = await service.GetCharacteristicsForUuidAsync(uuid, BluetoothCacheMode.Uncached);
+        return result.Status == GattCommunicationStatus.Success && result.Characteristics.Count > 0
+            ? result.Characteristics[0]
+            : throw new InvalidOperationException($"Merkmal {uuid} fehlt ({result.Status}).");
+    }
+
+    private static IBuffer ToBuffer(byte[] bytes)
+    {
+        var writer = new DataWriter();
+        writer.WriteBytes(bytes);
+        return writer.DetachBuffer();
+    }
+
+    private void OnValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
+    {
+        var reader = DataReader.FromBuffer(args.CharacteristicValue);
+        var bytes = new byte[reader.UnconsumedBufferLength];
+        reader.ReadBytes(bytes);
+        foreach (var update in Protocol.Parse(Encoding.ASCII.GetString(bytes)))
+            Received?.Invoke(update);
+    }
+
+    private void OnConnectionStatusChanged(BluetoothLEDevice sender, object args)
+    {
+        if (sender.ConnectionStatus != BluetoothConnectionStatus.Disconnected)
+            return;
+        Close();
+        Disconnected?.Invoke();
+    }
+
+    private void Close()
+    {
+        lock (gate)
+        {
+            if (response is not null)
+                response.ValueChanged -= OnValueChanged;
+            if (device is not null)
+                device.ConnectionStatusChanged -= OnConnectionStatusChanged;
+            command = null;
+            response = null;
+            session?.Dispose();
+            session = null;
+            device?.Dispose();
+            device = null;
+        }
+    }
+}
