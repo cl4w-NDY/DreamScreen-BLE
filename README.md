@@ -25,7 +25,7 @@ Kleine Windows-Fernbedienung für die **DreamScreen HD** über Bluetooth LE: ein
 
 ## Daten
 
-`%LOCALAPPDATA%\DreamScreen-BLE` enthält Fensterposition (`fenster.txt`), die Adresse der Box (`box.txt`) und das Verbindungsprotokoll (`protokoll.txt`).
+`%LOCALAPPDATA%\DreamScreen-BLE` enthält Fensterposition (`fenster.txt`) und die Adresse der Box (`box.txt`).
 
 ## Bauen
 

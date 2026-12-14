@@ -85,7 +85,6 @@ public sealed class RemoteForm : Form
         {
             link = Link.Disconnected;
             detail = "Verbindung verloren";
-            AppData.Log("Verbindung verloren, verbinde neu");
             Render();
             Connect();
         });
@@ -323,7 +322,6 @@ public sealed class RemoteForm : Form
         {
             link = Link.Disconnected;
             detail = ex.Message;
-            AppData.Log("Verbinden fehlgeschlagen: " + ex.Message);
         }
         connecting = false;
         Render();
