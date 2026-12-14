@@ -44,6 +44,8 @@ public sealed class RemoteForm : Form
     private readonly BleClient client = new();
     private readonly List<Key> keys = [];
     private readonly System.Windows.Forms.Timer repeat = new();
+    private readonly System.Windows.Forms.Timer keepAlive = new() { Interval = 20_000 };
+    private readonly System.Windows.Forms.Timer reconnect = new() { Interval = 10_000 };
     private readonly ToolTip tip = new();
     private readonly Font label = new("Segoe UI Semibold", 10, GraphicsUnit.Pixel);
     private readonly Font small = new("Segoe UI", 11, GraphicsUnit.Pixel);
@@ -89,7 +91,19 @@ public sealed class RemoteForm : Form
             link = Link.Disconnected;
             detail = "Verbindung verloren";
             Render();
+            Connect();
         });
+        keepAlive.Tick += (_, _) =>
+        {
+            if (link == Link.Connected)
+                foreach (var read in Protocol.ReadState)
+                    client.Send(read);
+        };
+        reconnect.Tick += (_, _) =>
+        {
+            if (link == Link.Disconnected)
+                Connect();
+        };
     }
 
     private static readonly string PositionFile = Path.Combine(
@@ -133,6 +147,8 @@ public sealed class RemoteForm : Form
     {
         base.OnShown(e);
         Connect();
+        keepAlive.Start();
+        reconnect.Start();
     }
 
     protected override void OnDpiChanged(DpiChangedEventArgs e)
@@ -147,6 +163,8 @@ public sealed class RemoteForm : Form
         {
             client.Dispose();
             repeat.Dispose();
+            keepAlive.Dispose();
+            reconnect.Dispose();
             tip.Dispose();
             label.Dispose();
             small.Dispose();
@@ -212,7 +230,7 @@ public sealed class RemoteForm : Form
             {
                 var c = Palette[i].Color;
                 keys.Add(new(bounds, _ => PickColor(c),
-                    (g, r, on) => Swatch(g, r, on ? ToColor(c) : Color.FromArgb(90, ToColor(c))),
+                    (g, r, on) => Swatch(g, r, on ? ToColor(c) : Color.FromArgb(90, ToColor(c)), on),
                     Round: true, Glow: () => mode == (int)Mode.AmbientStatic && color == c ? ToColor(c) : null));
             }
             else
@@ -453,7 +471,12 @@ public sealed class RemoteForm : Form
 
     private void Draw(Graphics g)
     {
-        g.DrawImageUnscaled(background ??= RenderBackground(), 0, 0);
+        if (background?.Size != ClientSize)
+        {
+            background?.Dispose();
+            background = RenderBackground();
+        }
+        g.DrawImage(background, new Rectangle(Point.Empty, background.Size));
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.ScaleTransform(Zoom, Zoom);
@@ -572,12 +595,39 @@ public sealed class RemoteForm : Form
         Centered(g, text, label, new RectangleF(0, y, W, 14), Dim);
     }
 
-    private static void Swatch(Graphics g, RectangleF r, Color c)
+    private static void Swatch(Graphics g, RectangleF r, Color c, bool glossy)
     {
-        var inner = RectangleF.Inflate(r, -7, -7);
-        using var b = new SolidBrush(c);
-        g.FillEllipse(b, inner);
+        var cap = RectangleF.Inflate(r, -7, -7);
+        using var path = Ellipse(cap);
+        using (var body = new PathGradientBrush(path)
+        {
+            CenterPoint = new PointF(cap.X + cap.Width * 0.45f, cap.Y + cap.Height * 0.38f),
+            CenterColor = Mix(c, Color.White, 0.18f),
+            SurroundColors = [Mix(c, Color.Black, 0.3f)],
+        })
+            g.FillPath(body, path);
+        if (!glossy)
+            return;
+
+        var white = c.R > 230 && c.G > 230 && c.B > 230;
+        var shine = new RectangleF(cap.X + cap.Width * 0.18f, cap.Y + cap.Height * 0.07f, cap.Width * 0.64f, cap.Height * 0.42f);
+        using (var shinePath = Ellipse(shine))
+        using (var shineBrush = new LinearGradientBrush(RectangleF.Inflate(shine, 0, 1),
+            Color.FromArgb(white ? 70 : 150, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
+            g.FillPath(shineBrush, shinePath);
+
+        var reflex = new RectangleF(cap.X + cap.Width * 0.22f, cap.Y + cap.Height * 0.74f, cap.Width * 0.56f, cap.Height * 0.18f);
+        using (var reflexPath = Ellipse(reflex))
+        using (var reflexBrush = new LinearGradientBrush(RectangleF.Inflate(reflex, 0, 1),
+            Color.FromArgb(0, 255, 255, 255), Color.FromArgb(white ? 25 : 45, 255, 255, 255), 90f))
+            g.FillPath(reflexBrush, reflexPath);
+
+        using var edge = new Pen(Color.FromArgb(90, 0, 0, 0), 1f);
+        g.DrawPath(edge, path);
     }
+
+    private static Color Mix(Color a, Color b, float t) => Color.FromArgb(a.A,
+        (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
 
     private static void Glyph(Graphics g, string glyph, Font font, RectangleF r, Color c) => Centered(g, glyph, font, r, c);
 
