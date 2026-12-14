@@ -15,16 +15,10 @@ public sealed class RemoteForm : Form
 
     private static readonly Color BodyBottom = Color.FromArgb(0x1C, 0x1D, 0x20),
         Face = Color.FromArgb(0x2E, 0x31, 0x38), FaceHot = Color.FromArgb(0x3A, 0x3D, 0x45), FaceDown = Color.FromArgb(0x22, 0x24, 0x29),
-        ZoneOff = Color.FromArgb(0x3A, 0x3D, 0x44),
+        ZoneOn = Color.FromArgb(0xDD, 0xE6, 0xF2), ZoneOff = Color.FromArgb(0x13, 0x14, 0x18), ZoneHot = Color.FromArgb(0x34, 0x37, 0x3E),
         Ink = Color.FromArgb(0xE8, 0xE8, 0xEA), Dim = Color.FromArgb(0x70, 0x73, 0x7A),
         Cyan = Color.FromArgb(0x4F, 0xC3, 0xF7), Purple = Color.FromArgb(0xB3, 0x88, 0xFF), Red = Color.FromArgb(0xE5, 0x48, 0x4D),
         Green = Color.FromArgb(0x3D, 0xD6, 0x6B), Amber = Color.FromArgb(0xF5, 0xB0, 0x41);
-
-    private static readonly Color[] Rainbow =
-    [
-        Color.FromArgb(0x28, 0xF4, 0xFF), Color.FromArgb(0x46, 0x9A, 0xFF), Color.FromArgb(0xAC, 0x69, 0xFF),
-        Color.FromArgb(0xFF, 0x51, 0x97), Color.FromArgb(0xFF, 0x96, 0x62),
-    ];
 
     private static readonly (Rgb Color, string Name)[] Palette =
     [
@@ -41,13 +35,16 @@ public sealed class RemoteForm : Form
         bool Flat = false,
         bool Repeat = false,
         bool NeedsConnection = true,
-        Func<Color?>? Glow = null);
+        Func<Color?>? Glow = null,
+        Func<PointF, bool>? Hit = null,
+        Func<string>? Tip = null);
 
     private enum Link { Searching, Connected, Disconnected }
 
     private readonly BleClient client = new();
     private readonly List<Key> keys = [];
     private readonly System.Windows.Forms.Timer repeat = new();
+    private readonly ToolTip tip = new();
     private readonly Font label = new("Segoe UI Semibold", 10, GraphicsUnit.Pixel);
     private readonly Font small = new("Segoe UI", 11, GraphicsUnit.Pixel);
     private readonly Font normal = new("Segoe UI Semibold", 13, GraphicsUnit.Pixel);
@@ -55,7 +52,6 @@ public sealed class RemoteForm : Form
     private readonly Font iconBig = new("Segoe MDL2 Assets", 30, GraphicsUnit.Pixel);
     private readonly Font iconSmall = new("Segoe MDL2 Assets", 11, GraphicsUnit.Pixel);
     private readonly Bitmap housing = LoadAsset("gehaeuse.png");
-    private readonly Bitmap logo = LoadAsset("logo.png");
     private Bitmap? background;
 
     private Link link = Link.Searching;
@@ -74,7 +70,7 @@ public sealed class RemoteForm : Form
         Text = "DreamScreen";
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.CenterScreen;
+        StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
         BackColor = BodyBottom;
         TopMost = true;
@@ -96,6 +92,43 @@ public sealed class RemoteForm : Form
         });
     }
 
+    private static readonly string PositionFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DreamScreen-BLE", "fenster.txt");
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var saved = File.Exists(PositionFile) ? File.ReadAllText(PositionFile).Split(';') : [];
+        var area = Screen.PrimaryScreen!.WorkingArea;
+        var location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+        if (saved.Length == 2 && int.TryParse(saved[0], out var x) && int.TryParse(saved[1], out var y))
+        {
+            location = new Point(x, y);
+            area = Screen.GetWorkingArea(new Rectangle(location, Size));
+        }
+        Location = new Point(
+            Math.Clamp(location.X, area.Left, Math.Max(area.Left, area.Right - Width)),
+            Math.Clamp(location.Y, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (WindowState != FormWindowState.Normal)
+            return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PositionFile)!);
+            File.WriteAllText(PositionFile, $"{Left};{Top}");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
@@ -114,6 +147,7 @@ public sealed class RemoteForm : Form
         {
             client.Dispose();
             repeat.Dispose();
+            tip.Dispose();
             label.Dispose();
             small.Dispose();
             normal.Dispose();
@@ -121,7 +155,6 @@ public sealed class RemoteForm : Form
             iconBig.Dispose();
             iconSmall.Dispose();
             housing.Dispose();
-            logo.Dispose();
             background?.Dispose();
         }
         base.Dispose(disposing);
@@ -139,12 +172,22 @@ public sealed class RemoteForm : Form
 
     private void BuildKeys()
     {
-        keys.Add(new(new(16, 14, 226, 34), _ => { if (link == Link.Disconnected) Connect(); }, DrawStatus, Flat: true, NeedsConnection: false));
-        keys.Add(new(new(252, 16, 30, 30), _ => { TopMost = !TopMost; Render(); },
+        keys.Add(new(new(18, 18, 22, 22), _ => { if (link == Link.Disconnected) Connect(); }, DrawLed,
+            Round: true, Flat: true, NeedsConnection: false, Tip: LedTip));
+        keys.Add(new(new(222, 16, 30, 30), _ => { TopMost = !TopMost; Render(); },
             (g, r, on) => Glyph(g, TopMost ? IconPinned : IconPin, icon, r, TopMost ? Cyan : Dim),
-            Round: true, Flat: true, NeedsConnection: false));
+            Round: true, Flat: true, NeedsConnection: false,
+            Tip: () => TopMost ? "Immer im Vordergrund: an" : "Immer im Vordergrund: aus"));
+        Key? close = null;
+        close = new(new(254, 16, 30, 30), _ => Close(),
+            (g, r, _) => Glyph(g, IconClose, iconSmall, r, hot == close ? Red : Dim),
+            Round: true, Flat: true, NeedsConnection: false, Tip: () => "Schließen");
+        keys.Add(close);
 
-        keys.Add(new(new(21, 66, 72, 56), ToggleZone, DrawZones, Flat: true));
+        AddZone(Zone.Right, -35);
+        AddZone(Zone.Bottom, 55);
+        AddZone(Zone.Left, 145);
+        AddZone(Zone.Top, 235);
 
         keys.Add(new(new(114, 58, 72, 72), _ => SetMode(mode > 0 ? Mode.Idle : lastOn),
             (g, r, on) => Glyph(g, IconPower, iconBig, r, on ? Red : Dim),
@@ -186,10 +229,59 @@ public sealed class RemoteForm : Form
         keys.Add(new(new(72, 518, 156, 44), _ => SetMode(Mode.AmbientShow), DrawShowName,
             Glow: () => mode == (int)Mode.AmbientShow ? Purple : null));
 
-        keys.Add(new(new(110, 578, 36, 28), _ => WindowState = FormWindowState.Minimized,
-            (g, r, _) => Glyph(g, IconMinimize, iconSmall, r, Dim), NeedsConnection: false));
-        keys.Add(new(new(154, 578, 36, 28), _ => Close(),
-            (g, r, _) => Glyph(g, IconClose, iconSmall, r, Dim), NeedsConnection: false));
+        keys.Add(new(new(132.33f, 578, 36, 28), _ => WindowState = FormWindowState.Minimized,
+            (g, r, _) => Glyph(g, IconMinimize, iconSmall, r, Dim), NeedsConnection: false, Tip: () => "Minimieren"));
+    }
+
+    private enum Zone { Top, Bottom, Left, Right }
+
+    private static readonly PointF PowerCenter = new(150, 94);
+    private const float ZoneRadius = 49, ZoneSweep = 70;
+
+    private bool IsZoneOn(Zone zone) => zones is { } z && zone switch
+    {
+        Zone.Top => z.Top,
+        Zone.Bottom => z.Bottom,
+        Zone.Left => z.Left,
+        _ => z.Right,
+    };
+
+    private static string ZoneName(Zone zone) => zone switch
+    {
+        Zone.Top => "oben",
+        Zone.Bottom => "unten",
+        Zone.Left => "links",
+        _ => "rechts",
+    };
+
+    private void AddZone(Zone zone, float start)
+    {
+        var ring = new RectangleF(PowerCenter.X - ZoneRadius, PowerCenter.Y - ZoneRadius, ZoneRadius * 2, ZoneRadius * 2);
+        Key? self = null;
+        self = new Key(RectangleF.Inflate(ring, 8, 8), _ => ToggleZone(zone), (g, r, on) =>
+        {
+            var lit = on && IsZoneOn(zone);
+            var hover = on && hot == self;
+            if (lit)
+            {
+                using var halo = new Pen(Color.FromArgb(hover ? 70 : 40, ZoneOn), 10f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                g.DrawArc(halo, ring, start, ZoneSweep);
+            }
+            var color = lit ? Color.FromArgb(hover ? 255 : 190, ZoneOn) : hover ? ZoneHot : ZoneOff;
+            using var pen = new Pen(color, 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawArc(pen, ring, start, ZoneSweep);
+        },
+        Flat: true,
+        Hit: p =>
+        {
+            var dx = p.X - PowerCenter.X;
+            var dy = p.Y - PowerCenter.Y;
+            var distance = MathF.Sqrt(dx * dx + dy * dy);
+            var angle = (MathF.Atan2(dy, dx) * 180 / MathF.PI - start + 720 + 10) % 360;
+            return distance is > 41 and < 58 && angle < ZoneSweep + 20;
+        },
+        Tip: () => zones is null ? $"Zone {ZoneName(zone)}" : $"Zone {ZoneName(zone)}: {(IsZoneOn(zone) ? "an" : "aus")}");
+        keys.Add(self);
     }
 
     private void AddMode(float x, string name, string glyph, Mode m, Func<Color> glow)
@@ -274,15 +366,16 @@ public sealed class RemoteForm : Form
         Render();
     }
 
-    private void ToggleZone(PointF p)
+    private void ToggleZone(Zone zone)
     {
-        var r = keys.First(k => k.Content == DrawZones).Bounds;
-        var dx = (p.X - (r.X + r.Width / 2)) / r.Width;
-        var dy = (p.Y - (r.Y + r.Height / 2)) / r.Height;
         var z = zones ?? new Zones(true, true, true, true);
-        zones = Math.Abs(dx) > Math.Abs(dy)
-            ? dx < 0 ? z with { Left = !z.Left } : z with { Right = !z.Right }
-            : dy < 0 ? z with { Top = !z.Top } : z with { Bottom = !z.Bottom };
+        zones = zone switch
+        {
+            Zone.Top => z with { Top = !z.Top },
+            Zone.Bottom => z with { Bottom = !z.Bottom },
+            Zone.Left => z with { Left = !z.Left },
+            _ => z with { Right = !z.Right },
+        };
         client.Send(Protocol.SetZones(zones.Value));
         Render();
     }
@@ -385,7 +478,6 @@ public sealed class RemoteForm : Form
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.ScaleTransform(Zoom, Zoom);
         g.DrawImage(housing, new RectangleF(0, 0, W, H));
-        g.DrawImage(logo, new RectangleF(70, 132.67f, 160, 20));
         SectionLabel(g, "HELLIGKEIT", 240);
         SectionLabel(g, "FARBE", 336);
         SectionLabel(g, "SHOW", 500);
@@ -429,59 +521,6 @@ public sealed class RemoteForm : Form
         g.DrawPath(edge, path);
     }
 
-    private void DrawZones(Graphics g, RectangleF r, bool on)
-    {
-        var screen = new RectangleF(r.X + 13, r.Y + 9, r.Width - 26, r.Height - 24);
-        using (var path = RoundRect(screen, 3))
-        using (var fill = new LinearGradientBrush(screen, Color.FromArgb(0x24, 0x22, 0x33), Color.FromArgb(0x14, 0x15, 0x1C), 45f))
-            g.FillPath(fill, path);
-
-        var z = zones ?? new Zones(true, true, true, true);
-        var known = on && zones is not null;
-        var frame = RectangleF.Inflate(screen, 2, 2);
-        using var rainbow = RainbowBrush(frame, 255);
-        using var soft = RainbowBrush(frame, 70);
-        Side(g, rainbow, soft, known && z.Top, frame.Left, frame.Top, frame.Right, frame.Top);
-        Side(g, rainbow, soft, known && z.Bottom, frame.Left, frame.Bottom, frame.Right, frame.Bottom);
-        Side(g, rainbow, soft, known && z.Left, frame.Left, frame.Top, frame.Left, frame.Bottom);
-        Side(g, rainbow, soft, known && z.Right, frame.Right, frame.Top, frame.Right, frame.Bottom);
-
-        using var stand = new Pen(on ? Color.FromArgb(0x6A, 0x6D, 0x75) : Color.FromArgb(0x40, 0x43, 0x4A), 2f);
-        var cx = r.X + r.Width / 2;
-        g.DrawLine(stand, cx, frame.Bottom + 2, cx, frame.Bottom + 5);
-        g.DrawLine(stand, cx - 9, frame.Bottom + 6, cx + 9, frame.Bottom + 6);
-
-        if (on && hot?.Content == DrawZones)
-        {
-            using var hover = new Pen(Color.FromArgb(40, 255, 255, 255), 1f);
-            using var outline = RoundRect(RectangleF.Inflate(r, -2, -2), 9);
-            g.DrawPath(hover, outline);
-        }
-    }
-
-    private static void Side(Graphics g, Brush lit, Brush soft, bool on, float x1, float y1, float x2, float y2)
-    {
-        if (on)
-        {
-            using var halo = new Pen(soft, 7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawLine(halo, x1, y1, x2, y2);
-        }
-        using var pen = on ? new Pen(lit, 3.5f) : new Pen(ZoneOff, 3.5f);
-        pen.StartCap = LineCap.Round;
-        pen.EndCap = LineCap.Round;
-        g.DrawLine(pen, x1, y1, x2, y2);
-    }
-
-    private static LinearGradientBrush RainbowBrush(RectangleF r, int alpha) =>
-        new(RectangleF.Inflate(r, 4, 4), Rainbow[0], Rainbow[^1], 0f)
-        {
-            InterpolationColors = new ColorBlend
-            {
-                Colors = Rainbow.Select(c => Color.FromArgb(alpha, c)).ToArray(),
-                Positions = [0f, 0.34f, 0.61f, 0.84f, 1f],
-            },
-        };
-
     private static Color Blend(Color a, Color b, float t) =>
         Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
 
@@ -491,25 +530,22 @@ public sealed class RemoteForm : Form
         return new Bitmap(stream);
     }
 
-    private void DrawStatus(Graphics g, RectangleF r, bool _)
+    private void DrawLed(Graphics g, RectangleF r, bool _)
     {
         var led = link switch { Link.Connected => Green, Link.Searching => Amber, _ => Red };
-        var dot = new RectangleF(r.X + 6, r.Y + 6, 10, 10);
-        using (var halo = new SolidBrush(Color.FromArgb(70, led)))
+        var dot = RectangleF.Inflate(r, -6, -6);
+        using (var halo = new SolidBrush(Color.FromArgb(hot?.Tip == LedTip ? 110 : 70, led)))
             g.FillEllipse(halo, RectangleF.Inflate(dot, 3, 3));
         using (var b = new SolidBrush(led))
             g.FillEllipse(b, dot);
-
-        var state = link switch
-        {
-            Link.Connected => "Verbunden",
-            Link.Searching => "Verbinde …",
-            _ => "Getrennt · Klick = neu verbinden",
-        };
-        LeftText(g, state, small, new RectangleF(r.X + 24, r.Y, r.Width - 24, 16), Ink);
-        if (detail != "")
-            LeftText(g, detail, label, new RectangleF(r.X + 24, r.Y + 16, r.Width - 24, 16), Dim);
     }
+
+    private string LedTip() => link switch
+    {
+        Link.Connected => "Verbunden mit " + (string.IsNullOrWhiteSpace(client.Name) ? "DreamScreen" : client.Name),
+        Link.Searching => "Suche Box …",
+        _ => "Getrennt – Klick verbindet neu" + (detail == "" ? "" : "\n" + detail),
+    };
 
     private void DrawBrightness(Graphics g, RectangleF r, bool on)
     {
@@ -579,6 +615,7 @@ public sealed class RemoteForm : Form
         {
             hot = key;
             Cursor = key is null ? Cursors.Default : Cursors.Hand;
+            ShowTip();
             Render();
         }
     }
@@ -587,6 +624,7 @@ public sealed class RemoteForm : Form
     {
         base.OnMouseLeave(e);
         hot = null;
+        tip.Hide(this);
         Render();
     }
 
@@ -622,11 +660,22 @@ public sealed class RemoteForm : Form
         Render();
     }
 
+    private void ShowTip()
+    {
+        if (hot?.Tip is not { } text)
+        {
+            tip.Hide(this);
+            return;
+        }
+        var anchor = Point.Round(new PointF(hot.Bounds.Left * Zoom, (hot.Bounds.Bottom + 6) * Zoom));
+        tip.Show(text(), this, anchor, 4000);
+    }
+
     private Key? HitTest(Point p)
     {
         var pt = ToLogical(p);
         var connected = link == Link.Connected;
-        return keys.FirstOrDefault(k => (connected || !k.NeedsConnection) && k.Bounds.Contains(pt));
+        return keys.FirstOrDefault(k => (connected || !k.NeedsConnection) && (k.Hit?.Invoke(pt) ?? k.Bounds.Contains(pt)));
     }
 
     private PointF ToLogical(Point p) => new(p.X / Zoom, p.Y / Zoom);

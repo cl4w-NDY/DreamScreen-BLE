@@ -23,7 +23,7 @@ public sealed class BleClient : IDisposable
     public event Action? Disconnected;
     public event Action<string>? Failed;
 
-    public bool IsConnected => command is not null;
+    public string? Name => device?.Name;
 
     public async Task ConnectAsync(TimeSpan scanTime)
     {
