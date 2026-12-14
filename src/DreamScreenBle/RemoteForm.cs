@@ -114,15 +114,16 @@ public sealed class RemoteForm : Form
         base.OnLoad(e);
         var saved = File.Exists(PositionFile) ? File.ReadAllText(PositionFile).Split(';') : [];
         var area = Screen.PrimaryScreen!.WorkingArea;
-        var location = new Point(area.Left + (area.Width - Width) / 2, area.Top + (area.Height - Height) / 2);
+        var size = PixelSize;
+        var location = new Point(area.Left + (area.Width - size.Width) / 2, area.Top + (area.Height - size.Height) / 2);
         if (saved.Length == 2 && int.TryParse(saved[0], out var x) && int.TryParse(saved[1], out var y))
         {
             location = new Point(x, y);
-            area = Screen.GetWorkingArea(new Rectangle(location, Size));
+            area = Screen.GetWorkingArea(new Rectangle(location, size));
         }
         Location = new Point(
-            Math.Clamp(location.X, area.Left, Math.Max(area.Left, area.Right - Width)),
-            Math.Clamp(location.Y, area.Top, Math.Max(area.Top, area.Bottom - Height)));
+            Math.Clamp(location.X, area.Left, Math.Max(area.Left, area.Right - size.Width)),
+            Math.Clamp(location.Y, area.Top, Math.Max(area.Top, area.Bottom - size.Height)));
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -180,9 +181,11 @@ public sealed class RemoteForm : Form
 
     private float Zoom => DeviceDpi / 96f;
 
+    private Size PixelSize => new((int)Math.Ceiling(W * Zoom), (int)Math.Ceiling(H * Zoom));
+
     private void ApplySize()
     {
-        ClientSize = new Size((int)Math.Ceiling(W * Zoom), (int)Math.Ceiling(H * Zoom));
+        ClientSize = PixelSize;
         background?.Dispose();
         background = null;
         Render();
@@ -443,9 +446,10 @@ public sealed class RemoteForm : Form
 
     private void Render()
     {
-        if (!IsHandleCreated || ClientSize.IsEmpty)
+        if (!IsHandleCreated)
             return;
-        using var bitmap = new Bitmap(ClientSize.Width, ClientSize.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var size = PixelSize;
+        using var bitmap = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bitmap))
             Draw(g);
 
@@ -455,10 +459,10 @@ public sealed class RemoteForm : Form
         var previous = SelectObject(memory, hBitmap);
         try
         {
-            var size = new NativeSize { Width = bitmap.Width, Height = bitmap.Height };
+            var native = new NativeSize { Width = size.Width, Height = size.Height };
             var source = new NativePoint();
             var blend = new BlendFunction { SourceConstantAlpha = 255, AlphaFormat = 1 };
-            UpdateLayeredWindow(Handle, screen, IntPtr.Zero, ref size, memory, ref source, 0, ref blend, 2);
+            UpdateLayeredWindow(Handle, screen, IntPtr.Zero, ref native, memory, ref source, 0, ref blend, 2);
         }
         finally
         {
@@ -471,7 +475,7 @@ public sealed class RemoteForm : Form
 
     private void Draw(Graphics g)
     {
-        if (background?.Size != ClientSize)
+        if (background?.Size != PixelSize)
         {
             background?.Dispose();
             background = RenderBackground();
@@ -493,7 +497,7 @@ public sealed class RemoteForm : Form
 
     private Bitmap RenderBackground()
     {
-        var bitmap = new Bitmap(ClientSize.Width, ClientSize.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var bitmap = new Bitmap(PixelSize.Width, PixelSize.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bitmap);
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
