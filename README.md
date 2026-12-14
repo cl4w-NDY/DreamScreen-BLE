@@ -41,4 +41,12 @@ Quelle: [legioner0/dreamscreen-btle](https://github.com/legioner0/dreamscreen-bt
 ## Credits
 
 - Grafik (Fernbedienung, App-Symbol): SHODAN, Vorlagen und Briefings in `docs/`
-- © 2026 Dennis D.
+- © 2026 Dennis D., Lizenz: [MIT](LICENSE)
+
+## 🍺 Spendier mir ein Bier
+
+Die Fernbedienung ist kostenlos und bleibt es auch. Wenn sie dir den Filmabend schöner macht und du Danke sagen willst, freue ich mich über ein Feierabendbier:
+
+[![Spendier mir ein Bier auf Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/cl4wndy)
+
+Kein Muss. Ein ⭐ für das Repo freut mich genauso.
