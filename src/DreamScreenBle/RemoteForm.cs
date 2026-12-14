@@ -13,11 +13,18 @@ public sealed class RemoteForm : Form
         IconPlus = "", IconMinus = "", IconMore = "",
         IconVideo = "", IconColor = "", IconShow = "";
 
-    private static readonly Color BodyTop = Color.FromArgb(0x3A, 0x3C, 0x42), BodyBottom = Color.FromArgb(0x1C, 0x1D, 0x20),
-        Face = Color.FromArgb(0x2B, 0x2D, 0x32), FaceHot = Color.FromArgb(0x36, 0x39, 0x3F), FaceDown = Color.FromArgb(0x20, 0x21, 0x25),
+    private static readonly Color BodyBottom = Color.FromArgb(0x1C, 0x1D, 0x20),
+        Face = Color.FromArgb(0x2E, 0x31, 0x38), FaceHot = Color.FromArgb(0x3A, 0x3D, 0x45), FaceDown = Color.FromArgb(0x22, 0x24, 0x29),
+        ZoneOff = Color.FromArgb(0x3A, 0x3D, 0x44),
         Ink = Color.FromArgb(0xE8, 0xE8, 0xEA), Dim = Color.FromArgb(0x70, 0x73, 0x7A),
         Cyan = Color.FromArgb(0x4F, 0xC3, 0xF7), Purple = Color.FromArgb(0xB3, 0x88, 0xFF), Red = Color.FromArgb(0xE5, 0x48, 0x4D),
         Green = Color.FromArgb(0x3D, 0xD6, 0x6B), Amber = Color.FromArgb(0xF5, 0xB0, 0x41);
+
+    private static readonly Color[] Rainbow =
+    [
+        Color.FromArgb(0x28, 0xF4, 0xFF), Color.FromArgb(0x46, 0x9A, 0xFF), Color.FromArgb(0xAC, 0x69, 0xFF),
+        Color.FromArgb(0xFF, 0x51, 0x97), Color.FromArgb(0xFF, 0x96, 0x62),
+    ];
 
     private static readonly (Rgb Color, string Name)[] Palette =
     [
@@ -47,6 +54,9 @@ public sealed class RemoteForm : Form
     private readonly Font icon = new("Segoe MDL2 Assets", 16, GraphicsUnit.Pixel);
     private readonly Font iconBig = new("Segoe MDL2 Assets", 30, GraphicsUnit.Pixel);
     private readonly Font iconSmall = new("Segoe MDL2 Assets", 11, GraphicsUnit.Pixel);
+    private readonly Bitmap housing = LoadAsset("gehaeuse.png");
+    private readonly Bitmap logo = LoadAsset("logo.png");
+    private Bitmap? background;
 
     private Link link = Link.Searching;
     private string detail = "";
@@ -54,6 +64,7 @@ public sealed class RemoteForm : Form
     private int brightness = -1;
     private Rgb color = new(255, 255, 255);
     private int showId;
+    private Zones? zones;
     private Mode lastOn = Mode.Video;
     private Key? hot, down;
     private bool connecting;
@@ -61,6 +72,7 @@ public sealed class RemoteForm : Form
     public RemoteForm()
     {
         Text = "DreamScreen";
+        Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.None;
@@ -108,6 +120,9 @@ public sealed class RemoteForm : Form
             icon.Dispose();
             iconBig.Dispose();
             iconSmall.Dispose();
+            housing.Dispose();
+            logo.Dispose();
+            background?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -117,6 +132,8 @@ public sealed class RemoteForm : Form
     private void ApplySize()
     {
         ClientSize = new Size((int)Math.Ceiling(W * Zoom), (int)Math.Ceiling(H * Zoom));
+        background?.Dispose();
+        background = null;
         Render();
     }
 
@@ -126,6 +143,8 @@ public sealed class RemoteForm : Form
         keys.Add(new(new(252, 16, 30, 30), _ => { TopMost = !TopMost; Render(); },
             (g, r, on) => Glyph(g, TopMost ? IconPinned : IconPin, icon, r, TopMost ? Cyan : Dim),
             Round: true, Flat: true, NeedsConnection: false));
+
+        keys.Add(new(new(21, 66, 72, 56), ToggleZone, DrawZones, Flat: true));
 
         keys.Add(new(new(114, 58, 72, 72), _ => SetMode(mode > 0 ? Mode.Idle : lastOn),
             (g, r, on) => Glyph(g, IconPower, iconBig, r, on ? Red : Dim),
@@ -229,6 +248,9 @@ public sealed class RemoteForm : Form
             case ShowUpdate s:
                 showId = s.Id;
                 break;
+            case ZoneUpdate z:
+                zones = z.Zones;
+                break;
         }
         Render();
     }
@@ -249,6 +271,19 @@ public sealed class RemoteForm : Form
     {
         brightness = Math.Clamp(value, 0, 100);
         client.Send(Protocol.SetBrightness(brightness));
+        Render();
+    }
+
+    private void ToggleZone(PointF p)
+    {
+        var r = keys.First(k => k.Content == DrawZones).Bounds;
+        var dx = (p.X - (r.X + r.Width / 2)) / r.Width;
+        var dy = (p.Y - (r.Y + r.Height / 2)) / r.Height;
+        var z = zones ?? new Zones(true, true, true, true);
+        zones = Math.Abs(dx) > Math.Abs(dy)
+            ? dx < 0 ? z with { Left = !z.Left } : z with { Right = !z.Right }
+            : dy < 0 ? z with { Top = !z.Top } : z with { Bottom = !z.Bottom };
+        client.Send(Protocol.SetZones(zones.Value));
         Render();
     }
 
@@ -325,23 +360,10 @@ public sealed class RemoteForm : Form
 
     private void Draw(Graphics g)
     {
+        g.DrawImageUnscaled(background ??= RenderBackground(), 0, 0);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.ScaleTransform(Zoom, Zoom);
-
-        var body = new RectangleF(0.5f, 0.5f, W - 1, H - 1);
-        using (var path = RoundRect(body, 34))
-        using (var fill = new LinearGradientBrush(body, BodyTop, BodyBottom, 90f))
-        using (var edge = new Pen(Color.FromArgb(0x50, 0x53, 0x5A), 1f))
-        {
-            g.FillPath(fill, path);
-            g.DrawPath(edge, path);
-        }
-
-        Centered(g, "DREAMSCREEN", label, new RectangleF(0, 136, W, 16), Dim);
-        SectionLabel(g, "HELLIGKEIT", 240);
-        SectionLabel(g, "FARBE", 336);
-        SectionLabel(g, "SHOW", 500);
 
         var connected = link == Link.Connected;
         foreach (var key in keys)
@@ -353,26 +375,120 @@ public sealed class RemoteForm : Form
         }
     }
 
+    private Bitmap RenderBackground()
+    {
+        var bitmap = new Bitmap(ClientSize.Width, ClientSize.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bitmap);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        g.ScaleTransform(Zoom, Zoom);
+        g.DrawImage(housing, new RectangleF(0, 0, W, H));
+        g.DrawImage(logo, new RectangleF(70, 132.67f, 160, 20));
+        SectionLabel(g, "HELLIGKEIT", 240);
+        SectionLabel(g, "FARBE", 336);
+        SectionLabel(g, "SHOW", 500);
+        return bitmap;
+    }
+
     private void DrawFace(Graphics g, Key key, bool enabled)
     {
-        var r = key.Bounds;
-        var face = !enabled ? Face : key == down ? FaceDown : key == hot ? FaceHot : Face;
-        using var path = key.Round ? Ellipse(r) : RoundRect(r, 12);
-
+        var r = RectangleF.Inflate(key.Bounds, -3, -3);
+        var pressed = enabled && key == down;
+        if (pressed)
+            r.Offset(0, 1);
+        var face = !enabled ? Face : pressed ? FaceDown : key == hot ? FaceHot : Face;
         var glow = enabled ? key.Glow?.Invoke() : null;
+        if (glow is { } tint)
+            face = Blend(face, tint, 0.22f);
+        using var path = key.Round ? Ellipse(r) : RoundRect(r, 10);
+
         if (glow is { } gc)
         {
             for (var i = 3; i >= 1; i--)
             {
-                using var halo = new Pen(Color.FromArgb(40 * (4 - i), gc), i * 3f);
+                using var halo = new Pen(Color.FromArgb(36 * (4 - i), gc), i * 3f);
                 g.DrawPath(halo, path);
             }
         }
 
-        using (var fill = new LinearGradientBrush(r, ControlPaint.Light(face, 0.08f), face, 90f))
+        using (var fill = new LinearGradientBrush(RectangleF.Inflate(r, 0, 1), ControlPaint.Light(face, 0.12f), ControlPaint.Dark(face, 0.08f), 90f))
             g.FillPath(fill, path);
-        using var edge = new Pen(glow ?? Color.FromArgb(0x18, 0x19, 0x1C), glow is null ? 1f : 1.5f);
+
+        if (glow is null && !pressed)
+        {
+            var rim = new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
+            using var top = key.Round ? Ellipse(rim) : RoundRect(rim, 9);
+            using var light = new LinearGradientBrush(RectangleF.Inflate(rim, 0, 1), Color.FromArgb(46, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f);
+            using var pen = new Pen(light, 1f);
+            g.DrawPath(pen, top);
+        }
+
+        using var edge = new Pen(glow ?? Color.FromArgb(0x10, 0x11, 0x14), glow is null ? 1f : 1.5f);
         g.DrawPath(edge, path);
+    }
+
+    private void DrawZones(Graphics g, RectangleF r, bool on)
+    {
+        var screen = new RectangleF(r.X + 13, r.Y + 9, r.Width - 26, r.Height - 24);
+        using (var path = RoundRect(screen, 3))
+        using (var fill = new LinearGradientBrush(screen, Color.FromArgb(0x24, 0x22, 0x33), Color.FromArgb(0x14, 0x15, 0x1C), 45f))
+            g.FillPath(fill, path);
+
+        var z = zones ?? new Zones(true, true, true, true);
+        var known = on && zones is not null;
+        var frame = RectangleF.Inflate(screen, 2, 2);
+        using var rainbow = RainbowBrush(frame, 255);
+        using var soft = RainbowBrush(frame, 70);
+        Side(g, rainbow, soft, known && z.Top, frame.Left, frame.Top, frame.Right, frame.Top);
+        Side(g, rainbow, soft, known && z.Bottom, frame.Left, frame.Bottom, frame.Right, frame.Bottom);
+        Side(g, rainbow, soft, known && z.Left, frame.Left, frame.Top, frame.Left, frame.Bottom);
+        Side(g, rainbow, soft, known && z.Right, frame.Right, frame.Top, frame.Right, frame.Bottom);
+
+        using var stand = new Pen(on ? Color.FromArgb(0x6A, 0x6D, 0x75) : Color.FromArgb(0x40, 0x43, 0x4A), 2f);
+        var cx = r.X + r.Width / 2;
+        g.DrawLine(stand, cx, frame.Bottom + 2, cx, frame.Bottom + 5);
+        g.DrawLine(stand, cx - 9, frame.Bottom + 6, cx + 9, frame.Bottom + 6);
+
+        if (on && hot?.Content == DrawZones)
+        {
+            using var hover = new Pen(Color.FromArgb(40, 255, 255, 255), 1f);
+            using var outline = RoundRect(RectangleF.Inflate(r, -2, -2), 9);
+            g.DrawPath(hover, outline);
+        }
+    }
+
+    private static void Side(Graphics g, Brush lit, Brush soft, bool on, float x1, float y1, float x2, float y2)
+    {
+        if (on)
+        {
+            using var halo = new Pen(soft, 7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(halo, x1, y1, x2, y2);
+        }
+        using var pen = on ? new Pen(lit, 3.5f) : new Pen(ZoneOff, 3.5f);
+        pen.StartCap = LineCap.Round;
+        pen.EndCap = LineCap.Round;
+        g.DrawLine(pen, x1, y1, x2, y2);
+    }
+
+    private static LinearGradientBrush RainbowBrush(RectangleF r, int alpha) =>
+        new(RectangleF.Inflate(r, 4, 4), Rainbow[0], Rainbow[^1], 0f)
+        {
+            InterpolationColors = new ColorBlend
+            {
+                Colors = Rainbow.Select(c => Color.FromArgb(alpha, c)).ToArray(),
+                Positions = [0f, 0.34f, 0.61f, 0.84f, 1f],
+            },
+        };
+
+    private static Color Blend(Color a, Color b, float t) =>
+        Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+
+    private static Bitmap LoadAsset(string name)
+    {
+        using var stream = typeof(RemoteForm).Assembly.GetManifestResourceStream("DreamScreenBle.Assets." + name)!;
+        return new Bitmap(stream);
     }
 
     private void DrawStatus(Graphics g, RectangleF r, bool _)
@@ -446,6 +562,13 @@ public sealed class RemoteForm : Form
             FormatFlags = StringFormatFlags.NoWrap,
         };
         g.DrawString(text, font, b, r, f);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (link == Link.Connected && e.Delta != 0)
+            StepBrightness(Math.Sign(e.Delta) * 5);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)

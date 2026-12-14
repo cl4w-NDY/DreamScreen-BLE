@@ -7,10 +7,13 @@ Kleine Windows-Fernbedienung für die DreamScreen HD per Bluetooth LE. Eine port
 - Box automatisch suchen und verbinden (Status-LED oben links, bei „Getrennt“ anklicken für neuen Versuch)
 - Power: Aus / letzter Modus
 - Modus: Video, Farbe (Ambient statisch), Show (Ambient-Show)
-- Helligkeit in 5er-Schritten (gedrückt halten) oder direkt per Klick auf die Balken
+- Helligkeit in 5er-Schritten (gedrückt halten oder Mausrad) oder direkt per Klick auf die Balken
+- Zonen: Mini-Bildschirm neben Power, jede Kante schaltet oben/unten/links/rechts
 - 8 Farbtasten und freier Farbwähler
 - Ambient-Shows durchblättern
 - Immer im Vordergrund (Pin oben rechts), Schließen beendet die App
+
+Grafik (Gehäuse, Logo, App-Symbol): SHODAN, Vorlagen in `docs/shodan`.
 
 ## Voraussetzungen
 

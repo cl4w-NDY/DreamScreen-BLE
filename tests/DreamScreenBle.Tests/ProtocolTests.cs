@@ -12,12 +12,13 @@ public class ProtocolTests
         Assert.Equal("#Cw100", Protocol.SetBrightness(140));
         Assert.Equal("#Ew255007000", Protocol.SetColor(new Rgb(255, 7, 0)));
         Assert.Equal("#Mw6", Protocol.SetShow(6));
+        Assert.Equal("#Dwynyy", Protocol.SetZones(new Zones(Top: true, Bottom: false, Left: true, Right: true)));
     }
 
     [Fact]
     public void Parses_responses_and_button_presses()
     {
-        var updates = Protocol.Parse("#Br3 #Cu060\0#Er000128255#Mr4\r\n").ToList();
+        var updates = Protocol.Parse("#Br3 #Cu060\0#Er000128255#Mr4\r\n#Drnyyn").ToList();
 
         Assert.Equal(
             new Update[]
@@ -26,6 +27,7 @@ public class ProtocolTests
                 new BrightnessUpdate(60),
                 new ColorUpdate(new Rgb(0, 128, 255)),
                 new ShowUpdate(4),
+                new ZoneUpdate(new Zones(Top: false, Bottom: true, Left: true, Right: false)),
             },
             updates);
     }
