@@ -46,6 +46,7 @@ public sealed class RemoteForm : Form
     private readonly Font normal = new("Segoe UI Semibold", 13, GraphicsUnit.Pixel);
     private readonly Font icon = new("Segoe MDL2 Assets", 16, GraphicsUnit.Pixel);
     private readonly Font iconBig = new("Segoe MDL2 Assets", 30, GraphicsUnit.Pixel);
+    private readonly Font iconSmall = new("Segoe MDL2 Assets", 11, GraphicsUnit.Pixel);
 
     private Link link = Link.Searching;
     private string detail = "";
@@ -64,7 +65,6 @@ public sealed class RemoteForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.None;
         BackColor = BodyBottom;
-        DoubleBuffered = true;
         TopMost = true;
         ApplySize();
         BuildKeys();
@@ -75,12 +75,12 @@ public sealed class RemoteForm : Form
             down?.Click(PointF.Empty);
         };
         client.Received += u => BeginInvokeSafe(() => Apply(u));
-        client.Failed += m => BeginInvokeSafe(() => { detail = m; Invalidate(); });
+        client.Failed += m => BeginInvokeSafe(() => { detail = m; Render(); });
         client.Disconnected += () => BeginInvokeSafe(() =>
         {
             link = Link.Disconnected;
             detail = "Verbindung verloren";
-            Invalidate();
+            Render();
         });
     }
 
@@ -107,6 +107,7 @@ public sealed class RemoteForm : Form
             normal.Dispose();
             icon.Dispose();
             iconBig.Dispose();
+            iconSmall.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -116,15 +117,13 @@ public sealed class RemoteForm : Form
     private void ApplySize()
     {
         ClientSize = new Size((int)Math.Ceiling(W * Zoom), (int)Math.Ceiling(H * Zoom));
-        using var path = RoundRect(new RectangleF(0, 0, W * Zoom, H * Zoom), 34 * Zoom);
-        Region = new Region(path);
-        Invalidate();
+        Render();
     }
 
     private void BuildKeys()
     {
         keys.Add(new(new(16, 14, 226, 34), _ => { if (link == Link.Disconnected) Connect(); }, DrawStatus, Flat: true, NeedsConnection: false));
-        keys.Add(new(new(252, 16, 30, 30), _ => { TopMost = !TopMost; Invalidate(); },
+        keys.Add(new(new(252, 16, 30, 30), _ => { TopMost = !TopMost; Render(); },
             (g, r, on) => Glyph(g, TopMost ? IconPinned : IconPin, icon, r, TopMost ? Cyan : Dim),
             Round: true, Flat: true, NeedsConnection: false));
 
@@ -169,9 +168,9 @@ public sealed class RemoteForm : Form
             Glow: () => mode == (int)Mode.AmbientShow ? Purple : null));
 
         keys.Add(new(new(110, 578, 36, 28), _ => WindowState = FormWindowState.Minimized,
-            (g, r, _) => Glyph(g, IconMinimize, small, r, Dim), NeedsConnection: false));
+            (g, r, _) => Glyph(g, IconMinimize, iconSmall, r, Dim), NeedsConnection: false));
         keys.Add(new(new(154, 578, 36, 28), _ => Close(),
-            (g, r, _) => Glyph(g, IconClose, small, r, Dim), NeedsConnection: false));
+            (g, r, _) => Glyph(g, IconClose, iconSmall, r, Dim), NeedsConnection: false));
     }
 
     private void AddMode(float x, string name, string glyph, Mode m, Func<Color> glow)
@@ -196,7 +195,7 @@ public sealed class RemoteForm : Form
         connecting = true;
         link = Link.Searching;
         detail = "Suche Box …";
-        Invalidate();
+        Render();
         try
         {
             await client.ConnectAsync(TimeSpan.FromSeconds(15));
@@ -209,7 +208,7 @@ public sealed class RemoteForm : Form
             detail = ex.Message;
         }
         connecting = false;
-        Invalidate();
+        Render();
     }
 
     private void Apply(Update u)
@@ -231,7 +230,7 @@ public sealed class RemoteForm : Form
                 showId = s.Id;
                 break;
         }
-        Invalidate();
+        Render();
     }
 
     private void SetMode(Mode m)
@@ -240,7 +239,7 @@ public sealed class RemoteForm : Form
         mode = (int)m;
         if (m != Mode.Idle)
             lastOn = m;
-        Invalidate();
+        Render();
     }
 
     private void StepBrightness(int delta) =>
@@ -250,7 +249,7 @@ public sealed class RemoteForm : Form
     {
         brightness = Math.Clamp(value, 0, 100);
         client.Send(Protocol.SetBrightness(brightness));
-        Invalidate();
+        Render();
     }
 
     private void PickColor(Rgb c)
@@ -259,7 +258,7 @@ public sealed class RemoteForm : Form
         client.Send(Protocol.SetColor(c));
         if (mode != (int)Mode.AmbientStatic)
             SetMode(Mode.AmbientStatic);
-        Invalidate();
+        Render();
     }
 
     private void PickCustomColor()
@@ -277,12 +276,55 @@ public sealed class RemoteForm : Form
         client.Send(Protocol.SetShow(showId));
         if (mode != (int)Mode.AmbientShow)
             SetMode(Mode.AmbientShow);
-        Invalidate();
+        Render();
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override CreateParams CreateParams
     {
-        var g = e.Graphics;
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x80000;
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Render();
+    }
+
+    private void Render()
+    {
+        if (!IsHandleCreated || ClientSize.IsEmpty)
+            return;
+        using var bitmap = new Bitmap(ClientSize.Width, ClientSize.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bitmap))
+            Draw(g);
+
+        var screen = GetDC(IntPtr.Zero);
+        var memory = CreateCompatibleDC(screen);
+        var hBitmap = bitmap.GetHbitmap(Color.FromArgb(0));
+        var previous = SelectObject(memory, hBitmap);
+        try
+        {
+            var size = new NativeSize { Width = bitmap.Width, Height = bitmap.Height };
+            var source = new NativePoint();
+            var blend = new BlendFunction { SourceConstantAlpha = 255, AlphaFormat = 1 };
+            UpdateLayeredWindow(Handle, screen, IntPtr.Zero, ref size, memory, ref source, 0, ref blend, 2);
+        }
+        finally
+        {
+            SelectObject(memory, previous);
+            DeleteObject(hBitmap);
+            DeleteDC(memory);
+            ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+
+    private void Draw(Graphics g)
+    {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.ScaleTransform(Zoom, Zoom);
@@ -414,7 +456,7 @@ public sealed class RemoteForm : Form
         {
             hot = key;
             Cursor = key is null ? Cursors.Default : Cursors.Hand;
-            Invalidate();
+            Render();
         }
     }
 
@@ -422,7 +464,7 @@ public sealed class RemoteForm : Form
     {
         base.OnMouseLeave(e);
         hot = null;
-        Invalidate();
+        Render();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -443,7 +485,7 @@ public sealed class RemoteForm : Form
             repeat.Interval = 400;
             repeat.Start();
         }
-        Invalidate();
+        Render();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -454,7 +496,7 @@ public sealed class RemoteForm : Form
         down = null;
         if (key is not null && !key.Repeat && HitTest(e.Location) == key)
             key.Click(ToLogical(e.Location));
-        Invalidate();
+        Render();
     }
 
     private Key? HitTest(Point p)
@@ -492,6 +534,37 @@ public sealed class RemoteForm : Form
         path.CloseFigure();
         return path;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeSize { public int Width, Height; }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct BlendFunction { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, IntPtr pptDst, ref NativeSize psize,
+        IntPtr hdcSrc, ref NativePoint pptSrc, int crKey, ref BlendFunction pblend, int dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
