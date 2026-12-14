@@ -8,13 +8,9 @@ public sealed class RemoteForm : Form
 {
     private const float W = 300, H = 620;
 
-    private const string IconPower = "", IconPin = "", IconPinned = "",
-        IconClose = "", IconMinimize = "", IconLeft = "", IconRight = "",
-        IconPlus = "", IconMinus = "", IconMore = "",
-        IconVideo = "", IconColor = "", IconShow = "";
+    private const string IconPin = "", IconPinned = "", IconClose = "";
 
     private static readonly Color BodyBottom = Color.FromArgb(0x1C, 0x1D, 0x20),
-        Face = Color.FromArgb(0x2E, 0x31, 0x38), FaceHot = Color.FromArgb(0x3A, 0x3D, 0x45), FaceDown = Color.FromArgb(0x22, 0x24, 0x29),
         ZoneOn = Color.FromArgb(0xDD, 0xE6, 0xF2), ZoneOff = Color.FromArgb(0x13, 0x14, 0x18), ZoneHot = Color.FromArgb(0x34, 0x37, 0x3E),
         Ink = Color.FromArgb(0xE8, 0xE8, 0xEA), Dim = Color.FromArgb(0x70, 0x73, 0x7A),
         Cyan = Color.FromArgb(0x4F, 0xC3, 0xF7), Purple = Color.FromArgb(0xB3, 0x88, 0xFF), Red = Color.FromArgb(0xE5, 0x48, 0x4D),
@@ -47,13 +43,12 @@ public sealed class RemoteForm : Form
     private readonly System.Windows.Forms.Timer keepAlive = new() { Interval = 20_000 };
     private readonly System.Windows.Forms.Timer reconnect = new() { Interval = 10_000 };
     private readonly ToolTip tip = new();
-    private readonly Font label = new("Segoe UI Semibold", 10, GraphicsUnit.Pixel);
     private readonly Font small = new("Segoe UI", 11, GraphicsUnit.Pixel);
     private readonly Font normal = new("Segoe UI Semibold", 13, GraphicsUnit.Pixel);
     private readonly Font icon = new("Segoe MDL2 Assets", 16, GraphicsUnit.Pixel);
-    private readonly Font iconBig = new("Segoe MDL2 Assets", 30, GraphicsUnit.Pixel);
     private readonly Font iconSmall = new("Segoe MDL2 Assets", 11, GraphicsUnit.Pixel);
-    private readonly Bitmap housing = LoadAsset("gehaeuse.png");
+    private readonly Bitmap housing = LoadAsset("fernbedienung.png");
+    private readonly Bitmap pressed = LoadAsset("fernbedienung-gedrueckt.png");
     private Bitmap? background;
 
     private Link link = Link.Searching;
@@ -167,13 +162,12 @@ public sealed class RemoteForm : Form
             keepAlive.Dispose();
             reconnect.Dispose();
             tip.Dispose();
-            label.Dispose();
             small.Dispose();
             normal.Dispose();
             icon.Dispose();
-            iconBig.Dispose();
             iconSmall.Dispose();
             housing.Dispose();
+            pressed.Dispose();
             background?.Dispose();
         }
         base.Dispose(disposing);
@@ -210,18 +204,15 @@ public sealed class RemoteForm : Form
         AddZone(Zone.Left, 145);
         AddZone(Zone.Top, 235);
 
-        keys.Add(new(new(114, 58, 72, 72), _ => SetMode(mode > 0 ? Mode.Idle : lastOn),
-            (g, r, on) => Glyph(g, IconPower, iconBig, r, on ? Red : Dim),
+        keys.Add(new(new(114, 58, 72, 72), _ => SetMode(mode > 0 ? Mode.Idle : lastOn), NoContent,
             Round: true, Glow: () => mode > 0 ? Red : null));
 
-        AddMode(20, "Video", IconVideo, Mode.Video, () => Cyan);
-        AddMode(112, "Farbe", IconColor, Mode.AmbientStatic, () => ToColor(color));
-        AddMode(204, "Show", IconShow, Mode.AmbientShow, () => Purple);
+        AddMode(20, Mode.Video, () => Cyan);
+        AddMode(112, Mode.AmbientStatic, () => ToColor(color));
+        AddMode(204, Mode.AmbientShow, () => Purple);
 
-        keys.Add(new(new(20, 258, 52, 52), _ => StepBrightness(-5),
-            (g, r, on) => Glyph(g, IconMinus, icon, r, on ? Ink : Dim), Repeat: true));
-        keys.Add(new(new(228, 258, 52, 52), _ => StepBrightness(+5),
-            (g, r, on) => Glyph(g, IconPlus, icon, r, on ? Ink : Dim), Repeat: true));
+        keys.Add(new(new(20, 258, 52, 52), _ => StepBrightness(-5), NoContent, Repeat: true));
+        keys.Add(new(new(228, 258, 52, 52), _ => StepBrightness(+5), NoContent, Repeat: true));
         keys.Add(new(new(80, 258, 140, 52), p => SetBrightness((int)Math.Round((p.X - 86) / 128f * 20) * 5),
             DrawBrightness, Flat: true));
 
@@ -232,26 +223,22 @@ public sealed class RemoteForm : Form
             if (i < Palette.Length)
             {
                 var c = Palette[i].Color;
-                keys.Add(new(bounds, _ => PickColor(c),
-                    (g, r, on) => Swatch(g, r, on ? ToColor(c) : Color.FromArgb(90, ToColor(c)), on),
+                keys.Add(new(bounds, _ => PickColor(c), NoContent,
                     Round: true, Glow: () => mode == (int)Mode.AmbientStatic && color == c ? ToColor(c) : null));
             }
             else
             {
-                keys.Add(new(bounds, _ => PickCustomColor(),
-                    (g, r, on) => Glyph(g, IconMore, icon, r, on ? Ink : Dim), Round: true));
+                keys.Add(new(bounds, _ => PickCustomColor(), NoContent, Round: true));
             }
         }
 
-        keys.Add(new(new(20, 518, 44, 44), _ => StepShow(-1),
-            (g, r, on) => Glyph(g, IconLeft, icon, r, on ? Ink : Dim), Round: true, Repeat: true));
-        keys.Add(new(new(236, 518, 44, 44), _ => StepShow(+1),
-            (g, r, on) => Glyph(g, IconRight, icon, r, on ? Ink : Dim), Round: true, Repeat: true));
+        keys.Add(new(new(20, 518, 44, 44), _ => StepShow(-1), NoContent, Round: true, Repeat: true));
+        keys.Add(new(new(236, 518, 44, 44), _ => StepShow(+1), NoContent, Round: true, Repeat: true));
         keys.Add(new(new(72, 518, 156, 44), _ => SetMode(Mode.AmbientShow), DrawShowName,
             Glow: () => mode == (int)Mode.AmbientShow ? Purple : null));
 
-        keys.Add(new(new(132.33f, 578, 36, 28), _ => WindowState = FormWindowState.Minimized,
-            (g, r, _) => Glyph(g, IconMinimize, iconSmall, r, Dim), NeedsConnection: false, Tip: () => "Minimieren"));
+        keys.Add(new(new(132.33f, 578, 36, 28), _ => WindowState = FormWindowState.Minimized, NoContent,
+            NeedsConnection: false, Tip: () => "Minimieren"));
     }
 
     private enum Zone { Top, Bottom, Left, Right }
@@ -305,14 +292,13 @@ public sealed class RemoteForm : Form
         keys.Add(self);
     }
 
-    private void AddMode(float x, string name, string glyph, Mode m, Func<Color> glow)
+    private static void NoContent(Graphics g, RectangleF r, bool on)
     {
-        keys.Add(new(new(x, 168, 76, 56), _ => SetMode(m), (g, r, on) =>
-        {
-            var c = on ? Ink : Dim;
-            Glyph(g, glyph, icon, new RectangleF(r.X, r.Y + 6, r.Width, 24), c);
-            Centered(g, name, small, new RectangleF(r.X, r.Y + 30, r.Width, 18), c);
-        }, Glow: () => mode == (int)m ? glow() : null));
+    }
+
+    private void AddMode(float x, Mode m, Func<Color> glow)
+    {
+        keys.Add(new(new(x, 168, 76, 56), _ => SetMode(m), NoContent, Glow: () => mode == (int)m ? glow() : null));
     }
 
     private void Connect()
@@ -490,8 +476,11 @@ public sealed class RemoteForm : Form
         {
             var enabled = connected || !key.NeedsConnection;
             if (!key.Flat)
-                DrawFace(g, key, enabled);
-            key.Content(g, key.Bounds, enabled);
+                DrawCap(g, key, enabled);
+            var bounds = key.Bounds;
+            if (!key.Flat && enabled && key == down)
+                bounds.Offset(0, 1);
+            key.Content(g, bounds, enabled);
         }
     }
 
@@ -505,24 +494,20 @@ public sealed class RemoteForm : Form
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.ScaleTransform(Zoom, Zoom);
         g.DrawImage(housing, new RectangleF(0, 0, W, H));
-        SectionLabel(g, "HELLIGKEIT", 240);
-        SectionLabel(g, "FARBE", 336);
-        SectionLabel(g, "SHOW", 500);
         return bitmap;
     }
 
-    private void DrawFace(Graphics g, Key key, bool enabled)
+    private void DrawCap(Graphics g, Key key, bool enabled)
     {
-        var r = RectangleF.Inflate(key.Bounds, -3, -3);
-        var pressed = enabled && key == down;
-        if (pressed)
-            r.Offset(0, 1);
-        var face = !enabled ? Face : pressed ? FaceDown : key == hot ? FaceHot : Face;
-        var glow = enabled ? key.Glow?.Invoke() : null;
-        if (glow is { } tint)
-            face = Blend(face, tint, 0.22f);
-        using var path = key.Round ? Ellipse(r) : RoundRect(r, 10);
+        if (enabled && key == down)
+        {
+            var source = Rectangle.Round(new RectangleF(key.Bounds.X * 3, key.Bounds.Y * 3, key.Bounds.Width * 3, key.Bounds.Height * 3));
+            g.DrawImage(pressed, key.Bounds, source, GraphicsUnit.Pixel);
+        }
 
+        var cap = RectangleF.Inflate(key.Bounds, -3, -3);
+        using var path = key.Round ? Ellipse(cap) : RoundRect(cap, Math.Min(10, cap.Height / 3));
+        var glow = enabled ? key.Glow?.Invoke() : null;
         if (glow is { } gc)
         {
             for (var i = 3; i >= 1; i--)
@@ -530,26 +515,23 @@ public sealed class RemoteForm : Form
                 using var halo = new Pen(Color.FromArgb(36 * (4 - i), gc), i * 3f);
                 g.DrawPath(halo, path);
             }
+            using var tint = new SolidBrush(Color.FromArgb(38, gc));
+            g.FillPath(tint, path);
+            using var edge = new Pen(gc, 1.5f);
+            g.DrawPath(edge, path);
         }
-
-        using (var fill = new LinearGradientBrush(RectangleF.Inflate(r, 0, 1), ControlPaint.Light(face, 0.12f), ControlPaint.Dark(face, 0.08f), 90f))
-            g.FillPath(fill, path);
-
-        if (glow is null && !pressed)
+        else if (enabled && key == hot && key != down)
         {
-            var rim = new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
-            using var top = key.Round ? Ellipse(rim) : RoundRect(rim, 9);
-            using var light = new LinearGradientBrush(RectangleF.Inflate(rim, 0, 1), Color.FromArgb(46, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f);
-            using var pen = new Pen(light, 1f);
-            g.DrawPath(pen, top);
+            using var light = new SolidBrush(Color.FromArgb(16, 255, 255, 255));
+            g.FillPath(light, path);
         }
 
-        using var edge = new Pen(glow ?? Color.FromArgb(0x10, 0x11, 0x14), glow is null ? 1f : 1.5f);
-        g.DrawPath(edge, path);
+        if (!enabled)
+        {
+            using var shade = new SolidBrush(Color.FromArgb(120, 10, 11, 14));
+            g.FillPath(shade, path);
+        }
     }
-
-    private static Color Blend(Color a, Color b, float t) =>
-        Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
 
     private static Bitmap LoadAsset(string name)
     {
@@ -593,45 +575,6 @@ public sealed class RemoteForm : Form
         var name = Protocol.Shows.FirstOrDefault(s => s.Id == showId)?.Name ?? $"Show {showId}";
         Centered(g, name, normal, r, on ? Ink : Dim);
     }
-
-    private void SectionLabel(Graphics g, string text, float y)
-    {
-        Centered(g, text, label, new RectangleF(0, y, W, 14), Dim);
-    }
-
-    private static void Swatch(Graphics g, RectangleF r, Color c, bool glossy)
-    {
-        var cap = RectangleF.Inflate(r, -7, -7);
-        using var path = Ellipse(cap);
-        using (var body = new PathGradientBrush(path)
-        {
-            CenterPoint = new PointF(cap.X + cap.Width * 0.45f, cap.Y + cap.Height * 0.38f),
-            CenterColor = Mix(c, Color.White, 0.18f),
-            SurroundColors = [Mix(c, Color.Black, 0.3f)],
-        })
-            g.FillPath(body, path);
-        if (!glossy)
-            return;
-
-        var white = c.R > 230 && c.G > 230 && c.B > 230;
-        var shine = new RectangleF(cap.X + cap.Width * 0.18f, cap.Y + cap.Height * 0.07f, cap.Width * 0.64f, cap.Height * 0.42f);
-        using (var shinePath = Ellipse(shine))
-        using (var shineBrush = new LinearGradientBrush(RectangleF.Inflate(shine, 0, 1),
-            Color.FromArgb(white ? 70 : 150, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
-            g.FillPath(shineBrush, shinePath);
-
-        var reflex = new RectangleF(cap.X + cap.Width * 0.22f, cap.Y + cap.Height * 0.74f, cap.Width * 0.56f, cap.Height * 0.18f);
-        using (var reflexPath = Ellipse(reflex))
-        using (var reflexBrush = new LinearGradientBrush(RectangleF.Inflate(reflex, 0, 1),
-            Color.FromArgb(0, 255, 255, 255), Color.FromArgb(white ? 25 : 45, 255, 255, 255), 90f))
-            g.FillPath(reflexBrush, reflexPath);
-
-        using var edge = new Pen(Color.FromArgb(90, 0, 0, 0), 1f);
-        g.DrawPath(edge, path);
-    }
-
-    private static Color Mix(Color a, Color b, float t) => Color.FromArgb(a.A,
-        (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
 
     private static void Glyph(Graphics g, string glyph, Font font, RectangleF r, Color c) => Centered(g, glyph, font, r, c);
 

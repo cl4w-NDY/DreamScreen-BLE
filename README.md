@@ -14,7 +14,7 @@ Kleine Windows-Fernbedienung für die DreamScreen HD per Bluetooth LE. Eine port
 - Immer im Vordergrund (Pin oben rechts), ✕ oben rechts beendet die App
 - Fensterposition wird gemerkt, Start immer im sichtbaren Bereich
 
-Grafik (Gehäuse, App-Symbol): SHODAN, Vorlagen in `docs/shodan`.
+Grafik (Fernbedienung normal/gedrückt, App-Symbol): SHODAN, Vorlagen in `docs/shodan`.
 
 ## Voraussetzungen
 
