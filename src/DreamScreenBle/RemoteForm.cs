@@ -40,7 +40,7 @@ public sealed class RemoteForm : Form
     private readonly BleClient client = new();
     private readonly List<Key> keys = [];
     private readonly System.Windows.Forms.Timer repeat = new();
-    private readonly System.Windows.Forms.Timer keepAlive = new() { Interval = 20_000 };
+    private readonly System.Windows.Forms.Timer keepAlive = new() { Interval = 10_000 };
     private readonly System.Windows.Forms.Timer reconnect = new() { Interval = 10_000 };
     private readonly ToolTip tip = new();
     private readonly Font small = new("Segoe UI", 11, GraphicsUnit.Pixel);
@@ -85,6 +85,7 @@ public sealed class RemoteForm : Form
         {
             link = Link.Disconnected;
             detail = "Verbindung verloren";
+            AppData.Log("Verbindung verloren, verbinde neu");
             Render();
             Connect();
         });
@@ -101,8 +102,7 @@ public sealed class RemoteForm : Form
         };
     }
 
-    private static readonly string PositionFile = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DreamScreen-BLE", "fenster.txt");
+    private static readonly string PositionFile = Path.Combine(AppData.Folder, "fenster.txt");
 
     protected override void OnLoad(EventArgs e)
     {
@@ -128,7 +128,6 @@ public sealed class RemoteForm : Form
             return;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(PositionFile)!);
             File.WriteAllText(PositionFile, $"{Left};{Top}");
         }
         catch (IOException)
@@ -324,6 +323,7 @@ public sealed class RemoteForm : Form
         {
             link = Link.Disconnected;
             detail = ex.Message;
+            AppData.Log("Verbinden fehlgeschlagen: " + ex.Message);
         }
         connecting = false;
         Render();
@@ -398,9 +398,60 @@ public sealed class RemoteForm : Form
 
     private void PickCustomColor()
     {
-        using var dialog = new ColorDialog { FullOpen = true, Color = ToColor(color) };
+        var previousColor = color;
+        var previousMode = mode;
+        using var dialog = new LiveColorDialog(ToColor(color)) { FullOpen = true };
+        dialog.Changed += c => PickColor(new Rgb(c.R, c.G, c.B));
         if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
             PickColor(new Rgb(dialog.Color.R, dialog.Color.G, dialog.Color.B));
+            return;
+        }
+        if (color == previousColor && mode == previousMode)
+            return;
+        color = previousColor;
+        client.Send(Protocol.SetColor(previousColor));
+        if (previousMode >= 0 && previousMode != mode)
+            SetMode((Mode)previousMode);
+        Render();
+    }
+
+    private sealed class LiveColorDialog : ColorDialog
+    {
+        private const int WmInitDialog = 0x0110, WmCommand = 0x0111, EnChange = 0x0300, EditRed = 706, EditGreen = 707, EditBlue = 708;
+        private Color last;
+        private bool ready;
+
+        public LiveColorDialog(Color initial)
+        {
+            Color = initial;
+            last = initial;
+        }
+
+        public event Action<Color>? Changed;
+
+        protected override IntPtr HookProc(IntPtr hWnd, int msg, IntPtr wparam, IntPtr lparam)
+        {
+            var result = base.HookProc(hWnd, msg, wparam, lparam);
+            if (msg == WmInitDialog)
+                ready = true;
+            else if (ready && msg == WmCommand && ((int)wparam >> 16 & 0xFFFF) == EnChange
+                && ((int)wparam & 0xFFFF) is EditRed or EditGreen or EditBlue)
+            {
+                var c = Color.FromArgb(Read(hWnd, EditRed), Read(hWnd, EditGreen), Read(hWnd, EditBlue));
+                if (c != last)
+                {
+                    last = c;
+                    Changed?.Invoke(c);
+                }
+            }
+            return result;
+        }
+
+        private static int Read(IntPtr dialog, int id) => (int)Math.Min(255, GetDlgItemInt(dialog, id, IntPtr.Zero, false));
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDlgItemInt(IntPtr hDlg, int nIDDlgItem, IntPtr lpTranslated, bool bSigned);
     }
 
     private void StepShow(int delta)

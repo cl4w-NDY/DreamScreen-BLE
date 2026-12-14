@@ -11,7 +11,11 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>DreamScreen-BLE</AssemblyName>
     <RootNamespace>DreamScreenBle</RootNamespace>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
+    <Company>Dennis D.</Company>
+    <Authors>Dennis D.</Authors>
+    <Copyright>© 2026 Dennis D.</Copyright>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Product>DreamScreen-BLE</Product>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
