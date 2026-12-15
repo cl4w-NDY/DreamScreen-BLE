@@ -1,52 +1,54 @@
 # DreamScreen-BLE
 
-Kleine Windows-Fernbedienung für die **DreamScreen HD** über Bluetooth LE: eine portable EXE, ohne Installation und ohne Cloud.
+🇬🇧 English | [🇩🇪 Deutsch](README.de.md)
 
-<img src="docs/ansicht.png" alt="Fernbedienung" width="300">
+A lightweight Windows remote control for the **DreamScreen HD** over Bluetooth Low Energy: a portable EXE with no installation or cloud services required.
 
-## Funktionen
+<img src="docs/ansicht.png" alt="Remote control" width="300">
 
-- **Power:** aus bzw. zurück zum letzten Modus
-- **Modus:** Video, Farbe (Ambient statisch), Show (Ambient-Show)
-- **Helligkeit:** −/+ (gedrückt halten), Mausrad oder Klick auf die Balken
-- **Farben:** 8 Farbtasten und „…“ für den Windows-Farbdialog mit Live-Vorschau (Abbrechen stellt die alte Farbe wieder her)
-- **Show:** die 8 eingebauten Shows mit ◀ ▶ durchblättern
-- **Zonen:** vier Bögen um den Power-Knopf schalten oben, unten, links und rechts
-- **LED** oben links: grün = verbunden, gelb = sucht, rot = getrennt (Tooltip mit Details, Klick verbindet neu)
-- **📌** immer im Vordergrund, **✕** beendet die App
-- verbindet nach Abbrüchen selbst neu und merkt sich die Box und die Fensterposition
+## Features
 
-## Voraussetzungen
+- **Power:** turn off or return to the last mode
+- **Mode:** Video, Color (static ambient lighting), Show (ambient light show)
+- **Brightness:** −/+ (press and hold), mouse wheel, or click the bars
+- **Colors:** 8 color buttons and “…” to open the Windows color picker with live preview (Cancel restores the previous color)
+- **Show:** browse the 8 built-in shows using ◀ ▶
+- **Zones:** four arcs around the power button toggle the top, bottom, left, and right zones
+- **LED** in the top-left corner: green = connected, yellow = searching, red = disconnected (hover for details, click to reconnect)
+- **📌** always on top, **✕** exits the app
+- Automatically reconnects after a connection loss and remembers the device and window position
 
-- Windows 10 (2004) oder neuer, 64 Bit
+## Requirements
+
+- Windows 10 (version 2004) or later, 64-bit
 - Bluetooth 4.0 (BLE)
-- Die Box darf nicht gleichzeitig mit dem Handy verbunden sein.
-- Die EXE ist unsigniert. SmartScreen fragt beim ersten Start: „Weitere Informationen“ → „Trotzdem ausführen“.
+- The DreamScreen device must not be connected to your phone at the same time.
+- The EXE is unsigned. On first launch, SmartScreen prompts you to select “More info” → “Run anyway”.
 
-## Daten
+## Local data
 
-`%LOCALAPPDATA%\DreamScreen-BLE` enthält Fensterposition (`fenster.txt`) und die Adresse der Box (`box.txt`).
+`%LOCALAPPDATA%\DreamScreen-BLE` stores the window position (`fenster.txt`) and the device address (`box.txt`).
 
-## Bauen
+## Build
 
 ```
 dotnet publish src/DreamScreenBle -c Release -o dist
 ```
 
-## Protokoll
+## Protocol
 
-Dienst `ff60`, Befehle als ASCII an `ff61`, Rückmeldungen per Notify über `ff62`.
-Quelle: [legioner0/dreamscreen-btle](https://github.com/legioner0/dreamscreen-btle) (nach der offiziellen DreamScreen-BLE-Befehlsliste).
+Service `ff60`, ASCII commands sent to `ff61`, responses received via notifications on `ff62`.
+Source: [legioner0/dreamscreen-btle](https://github.com/legioner0/dreamscreen-btle) (based on the official DreamScreen BLE command list).
 
 ## Credits
 
-- Grafik (Fernbedienung, App-Symbol): SHODAN, Vorlagen und Briefings in `docs/`
-- © 2026 Dennis D., Lizenz: [MIT](LICENSE)
+- Graphics (remote control, app icon): SHODAN, templates and briefings in `docs/`
+- © 2026 Dennis D., license: [MIT](LICENSE)
 
-## 🍺 Spendier mir ein Bier
+## 🍺 Buy me a beer
 
-Die Fernbedienung ist kostenlos und bleibt es auch. Wenn sie dir den Filmabend schöner macht und du Danke sagen willst, freue ich mich über ein Feierabendbier:
+This remote control is free and always will be. If it makes your movie nights a little better and you'd like to say thanks, I'd happily accept an after-work beer:
 
-[![Spendier mir ein Bier auf Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/cl4wndy)
+[![Buy me a beer on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/cl4wndy)
 
-Kein Muss. Ein ⭐ für das Repo freut mich genauso.
+No obligation. A ⭐ on the repo is just as appreciated.
